@@ -59,6 +59,7 @@ def load_tables():
 
 
 TABLES = load_tables()
+CACHES = ({}, {}, {})  # group-key -> value, kept across boards of a file
 
 
 def solve(board):
@@ -74,12 +75,9 @@ def solve(board):
         for j, t in enumerate(g):
             k |= pos[t] << (20 - 4 * j)
         keys.append(k)
-    caches = ({}, {}, {})
+    caches = CACHES
 
-    def h_keys(ks):
-        total = 0
-        for gi in range(3):
-            key = ks[gi]
+    def group_value(gi, key):
             v = caches[gi].get(key)
             if v is None:
                 p0 = (key >> 20) & 15
@@ -98,17 +96,17 @@ def solve(board):
                 v = TABLES[gi][r] + MD[g[0]][p0] + MD[g[1]][p1] + MD[g[2]][p2] \
                     + MD[g[3]][p3] + MD[g[4]][p4]
                 caches[gi][key] = v
-            total += v
-        return total
+            return v
 
     # A* with depth-first tie-breaking among equal f (larger g first),
     # which reaches the goal after far fewer expansions on this puzzle.
-    heap = [(h_keys(keys), 0, state, pos[0], keys[0], keys[1], keys[2])]
+    gv = [group_value(0, keys[0]), group_value(1, keys[1]), group_value(2, keys[2])]
+    heap = [(sum(gv), 0, state, pos[0], keys[0], keys[1], keys[2], gv[0], gv[1], gv[2])]
     best = {state: 0}
     push = heapq.heappush
     pop = heapq.heappop
     while heap:
-        _f, negg, s, b, k0, k1, k2 = pop(heap)
+        _f, negg, s, b, k0, k1, k2, gv0, gv1, gv2 = pop(heap)
         g = -negg
         if g > best.get(s, 999):
             continue
@@ -124,7 +122,12 @@ def solve(board):
                 bd = b ^ nb
                 nk = [k0 ^ bd, k1 ^ bd, k2 ^ bd]
                 nk[gi] ^= bd << shift
-                push(heap, (ng + h_keys(nk), -ng, ns, nb, nk[0], nk[1], nk[2]))
+                # Only the moved tile's group can change value: the other
+                # groups see a blank move, a 0-cost edge in their tables.
+                ngv = [gv0, gv1, gv2]
+                ngv[gi] = group_value(gi, nk[gi])
+                push(heap, (ng + sum(ngv), -ng, ns, nb, nk[0], nk[1], nk[2],
+                            ngv[0], ngv[1], ngv[2]))
     return -1  # unsolvable board; the brief guarantees solvable inputs
 
 
@@ -136,14 +139,16 @@ def answers(text):
 
 
 def main():
-    if os.path.isdir("/input"):
-        names = [n for n in os.listdir("/input") if n.endswith(".in")]
+    in_dir = os.environ.get("MAKEFUN_INPUT_DIR") or "/input"
+    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
+    if os.path.isdir(in_dir):
+        names = [n for n in os.listdir(in_dir) if n.endswith(".in")]
         if names:
             name = sorted(names)[0]
-            with open(os.path.join("/input", name), "r", encoding="utf-8") as fh:
+            with open(os.path.join(in_dir, name), "r", encoding="utf-8") as fh:
                 out = answers(fh.read())
-            os.makedirs("/output", exist_ok=True)
-            with open(os.path.join("/output", name[:-3] + ".out"), "w",
+            os.makedirs(out_dir, exist_ok=True)
+            with open(os.path.join(out_dir, name[:-3] + ".out"), "w",
                       encoding="utf-8") as fh:
                 fh.write("\n".join(out) + "\n")
             return
